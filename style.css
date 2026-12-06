@@ -15,14 +15,25 @@
   box-sizing: border-box;
 }
 
+html {
+  min-height: 100%;
+  background: var(--background);
+}
+
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(ellipse at 50% 42%, #292720 0%, #171714 43%, #10100f 100%);
-  color: var(--text);
-  font-family: 'DM Sans', sans-serif;
   display: flex;
   flex-direction: column;
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+
+  background:
+    radial-gradient(
+      ellipse at 50% 43%,
+      #292720 0%,
+      #171714 48%,
+      #10100f 100%
+    );
 }
 
 /* HEADER */
@@ -30,18 +41,22 @@ body {
 .topbar {
   width: 100%;
   min-height: 78px;
-  padding: 16px 5%;
+  padding: 15px 5%;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 20px;
+
+  background: rgba(10, 10, 9, 0.65);
   border-bottom: 1px solid rgba(255,255,255,0.08);
-  background: rgba(10,10,9,0.55);
 }
 
 .brand {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  color: var(--text);
+  text-decoration: none;
 }
 
 .brand-name {
@@ -52,103 +67,118 @@ body {
 }
 
 .brand-subtitle {
+  color: var(--muted);
   font-size: 9px;
   letter-spacing: 2px;
-  color: var(--muted);
 }
 
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
 }
 
-button,
-.upload-button {
-  border: 1px solid rgba(255,255,255,0.18);
+.action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 15px;
+
   color: var(--text);
   background: rgba(255,255,255,0.04);
-  padding: 10px 16px;
+  border: 1px solid rgba(255,255,255,0.18);
   border-radius: 3px;
+
   font-family: inherit;
   font-size: 12px;
   cursor: pointer;
-  transition: 0.2s ease;
+  transition: background 0.2s, border-color 0.2s;
 }
 
-button:hover,
-.upload-button:hover {
-  background: rgba(198,166,106,0.15);
+.action-button:hover {
+  background: rgba(198,166,106,0.14);
   border-color: var(--gold);
 }
 
-button:disabled {
-  opacity: 0.35;
+.action-button:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
-/* HEADING */
+.upload-button {
+  cursor: pointer;
+}
+
+/* MAIN */
 
 main {
   flex: 1;
   width: 100%;
 }
 
-.magazine-heading {
+.intro {
+  padding: 40px 15px 25px;
   text-align: center;
-  padding: 42px 15px 26px;
 }
 
 .eyebrow {
+  margin-bottom: 10px;
   color: var(--gold);
   font-size: 10px;
   letter-spacing: 4px;
-  margin-bottom: 10px;
 }
 
-.magazine-heading h1 {
+.intro h1 {
   font-family: 'Playfair Display', serif;
-  font-size: clamp(38px, 6vw, 64px);
-  letter-spacing: 9px;
+  font-size: clamp(40px, 6vw, 64px);
   font-weight: 600;
+  letter-spacing: 9px;
 }
 
-.description {
+.intro-description {
+  margin-top: 8px;
   color: var(--muted);
   font-size: 12px;
-  margin-top: 8px;
   letter-spacing: 1px;
 }
 
-/* FLIPBOOK */
+/* READER */
 
 .reader {
   width: 100%;
-  padding: 10px 20px 35px;
+  padding: 10px 20px 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
-.book-container {
+.book-stage {
+  width: 100%;
+  min-height: 350px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  perspective: 1800px;
+}
+
+#bookHost {
   width: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
-  perspective: 1800px;
-  overflow: visible;
-  min-height: 300px;
 }
 
 #book {
-  margin: auto;
+  margin: 0 auto;
 }
 
-/* PageFlip handles page dimensions and shadows.
-   Keep the surrounding container transparent. */
+/* PAGEFLIP */
 
 .stf__parent {
-  margin: auto;
+  margin: 0 auto;
 }
 
 .stf__block {
@@ -161,67 +191,97 @@ main {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 30px;
+  gap: 28px;
   margin-top: 30px;
 }
 
-.page-indicator {
+.navigation-button {
+  padding: 10px 16px;
   color: var(--text);
-  font-size: 13px;
-  letter-spacing: 2px;
-  min-width: 70px;
-  text-align: center;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.17);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.separator {
-  color: var(--muted);
+.navigation-button:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: rgba(198,166,106,0.12);
+}
+
+.navigation-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.page-counter {
+  min-width: 75px;
+  color: var(--text);
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.counter-divider {
   padding: 0 5px;
+  color: var(--muted);
 }
 
 .reader-hint {
+  margin-top: 18px;
   color: var(--muted);
   font-size: 11px;
   letter-spacing: 1px;
-  margin-top: 18px;
 }
 
-.loading-message {
+.status-message {
+  min-height: 20px;
+  margin-top: 15px;
+  color: var(--gold);
   text-align: center;
-  color: var(--muted);
   font-size: 12px;
-  padding: 20px;
 }
 
 /* FOOTER */
 
-footer {
+.footer {
   display: flex;
   justify-content: space-between;
+  gap: 15px;
   padding: 20px 5%;
   color: #77736b;
+  border-top: 1px solid rgba(255,255,255,0.07);
   font-size: 9px;
   letter-spacing: 2px;
-  border-top: 1px solid rgba(255,255,255,0.07);
 }
 
-/* RESPONSIVE */
+/* FULLSCREEN */
+
+.reader:fullscreen {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at center, #292720, #10100f 80%);
+  overflow: auto;
+}
+
+.reader:fullscreen .book-stage {
+  flex: 1;
+}
+
+.reader:fullscreen .reader-controls {
+  margin-bottom: 15px;
+}
+
+/* MOBILE */
 
 @media (max-width: 700px) {
   .topbar {
-    padding: 14px 4%;
+    padding: 13px 4%;
     align-items: flex-start;
-    gap: 15px;
-  }
-
-  .top-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
-  button,
-  .upload-button {
-    padding: 9px 11px;
-    font-size: 10px;
   }
 
   .brand-name {
@@ -232,8 +292,17 @@ footer {
     font-size: 7px;
   }
 
-  .magazine-heading {
-    padding-top: 30px;
+  .top-actions {
+    gap: 6px;
+  }
+
+  .action-button {
+    padding: 8px 10px;
+    font-size: 10px;
+  }
+
+  .intro {
+    padding-top: 28px;
   }
 
   .reader {
@@ -242,11 +311,15 @@ footer {
   }
 
   .reader-controls {
-    gap: 14px;
+    gap: 13px;
   }
 
-  footer {
-    gap: 15px;
+  .navigation-button {
+    padding: 9px 11px;
+    font-size: 10px;
+  }
+
+  .footer {
     font-size: 8px;
   }
 }
