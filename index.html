@@ -4,8 +4,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#11110f">
 
-  <title>INHALE — Digital Magazine</title>
+  <title>INHALE | Digital Magazine</title>
 
   <link rel="stylesheet" href="style.css">
 
@@ -19,73 +20,79 @@
 <body>
 
   <header class="topbar">
-    <div class="brand">
+    <a class="brand" href="#">
       <span class="brand-name">INHALE</span>
       <span class="brand-subtitle">HALF-BLOOD ZOOLOGISTS SOCIETY</span>
-    </div>
+    </a>
 
     <div class="top-actions">
-      <label for="pdfUpload" class="upload-button">
+      <label class="action-button upload-button" for="pdfUpload">
         Upload PDF
       </label>
+
       <input
         type="file"
         id="pdfUpload"
-        accept="application/pdf,.pdf"
+        accept=".pdf,application/pdf"
         hidden
       >
 
-      <button id="downloadImage" disabled>
+      <button id="downloadImage" class="action-button" disabled>
         Download JPG
       </button>
 
-      <button id="fullscreenButton">
+      <button id="fullscreenButton" class="action-button">
         Fullscreen
       </button>
     </div>
   </header>
 
   <main>
-    <section class="magazine-heading">
+    <section class="intro">
       <p class="eyebrow">THE DIGITAL EDITION</p>
       <h1>INHALE</h1>
-      <p class="description">
+      <p class="intro-description">
         A publication of the Half-Blood Zoologists Society
       </p>
     </section>
 
     <section class="reader">
-      <div class="book-container">
-        <div id="book"></div>
+
+      <div class="book-stage">
+        <!-- The inner book element is recreated whenever a PDF is loaded. -->
+        <div id="bookHost">
+          <div id="book"></div>
+        </div>
       </div>
 
       <div class="reader-controls">
-        <button id="previousPage" disabled>
-          ← Previous
+        <button id="previousPage" class="navigation-button" disabled>
+          <span>←</span> Previous
         </button>
 
-        <div class="page-indicator">
+        <div class="page-counter">
           <span id="pageNumber">0</span>
-          <span class="separator">/</span>
+          <span class="counter-divider">/</span>
           <span id="totalPages">0</span>
         </div>
 
-        <button id="nextPage" disabled>
-          Next →
+        <button id="nextPage" class="navigation-button" disabled>
+          Next <span>→</span>
         </button>
       </div>
 
       <p class="reader-hint">
         Turn the pages to explore the magazine.
       </p>
-    </section>
 
-    <div id="loadingMessage" class="loading-message">
-      Upload your magazine PDF to begin.
-    </div>
+      <p id="loadingMessage" class="status-message" aria-live="polite">
+        Upload a magazine PDF to begin.
+      </p>
+
+    </section>
   </main>
 
-  <footer>
+  <footer class="footer">
     <span>INHALE © 2026</span>
     <span>HALF-BLOOD ZOOLOGISTS SOCIETY</span>
   </footer>
