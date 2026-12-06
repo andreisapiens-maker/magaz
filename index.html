@@ -1,115 +1,128 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#111111">
-  <title>INHALE — Digital Magazine</title>
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <title>INHALE — Half-Blood Zoologists Society</title>
 
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="style.css">
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"></script>
-  <script src="./script.js" defer></script>
+  <!-- PDF.js -->
+  <script
+    src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+    defer>
+  </script>
+
+  <!-- StPageFlip -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"
+    defer>
+  </script>
+
+  <!-- Your application -->
+  <script src="script.js" defer></script>
 </head>
 
 <body>
+
   <header class="topbar">
-    <a class="brand" href="./">
+    <a class="brand" href="#">
       <span class="brand-name">INHALE</span>
-      <span class="brand-subtitle">A HALF-BLOOD ZOOLOGISTS SOCIETY PUBLICATION</span>
+      <span class="brand-subtitle">HALF-BLOOD ZOOLOGISTS SOCIETY</span>
     </a>
 
-    <div class="top-actions">
-      <label class="button button-secondary upload-button" for="pdfUpload">
-        <span>↑</span> Upload PDF
+    <div class="header-actions">
+      <label for="pdfUpload" class="upload-button">
+        <span>＋</span>
+        Upload PDF
       </label>
-      <input id="pdfUpload" type="file" accept=".pdf,application/pdf">
 
-      <button id="downloadImage" class="button button-primary" disabled>
-        ↓ Download JPG
-      </button>
-
-      <button id="fullscreenButton" class="button button-secondary" disabled>
-        ⛶ Fullscreen
-      </button>
+      <input
+        type="file"
+        id="pdfUpload"
+        accept="application/pdf,.pdf"
+        hidden
+      >
     </div>
   </header>
 
   <main>
-    <section class="intro">
-      <p class="eyebrow">THE DIGITAL EDITION</p>
-      <h1>Read. Explore. <em>Inhale.</em></h1>
-      <p class="intro-description">
-        A digital magazine by the Half-Blood Zoologists Society.
+
+    <section class="magazine-heading">
+      <p class="eyebrow">THE DIGITAL MAGAZINE</p>
+      <h1>INHALE<span>.</span></h1>
+      <p class="description">
+        A publication of the Half-Blood Zoologists Society.
       </p>
     </section>
 
     <section class="reader-section">
+
       <div class="reader-toolbar">
-        <div class="edition-label">
-          <span class="edition-dot"></span>
-          <span>INHALE DIGITAL READER</span>
+        <div class="reader-status">
+          <span class="status-indicator" id="statusIndicator"></span>
+          <span id="statusText">Choose a PDF to begin reading.</span>
         </div>
-        <div id="statusMessage" class="status-message" role="status">
-          Loading magazine…
+
+        <div class="reader-tools">
+          <button id="downloadJpg" class="tool-button" disabled>
+            Export JPG
+          </button>
+
+          <button id="fullscreenButton" class="tool-button" disabled>
+            Fullscreen
+          </button>
         </div>
       </div>
 
-      <div id="reader" class="reader">
-        <div id="bookHost" class="book-host">
-          <div id="book"></div>
-          <div id="loadingMessage" class="loading-message">
-            <div class="loader"></div>
-            <p>Preparing your magazine…</p>
-          </div>
-        </div>
-      </div>
+      <div class="reader-stage" id="readerStage">
 
-      <div class="reader-controls">
-        <button id="previousPage" class="nav-button" disabled aria-label="Previous page">
-          ←
+        <button
+          class="navigation-button previous-button"
+          id="previousButton"
+          aria-label="Previous page"
+          disabled
+        >
+          &#10094;
         </button>
 
-        <div class="page-indicator">
-          <span id="pageNumber">—</span>
-          <span class="page-divider">/</span>
-          <span id="totalPages">—</span>
+        <div id="book" class="book-container"></div>
+
+        <button
+          class="navigation-button next-button"
+          id="nextButton"
+          aria-label="Next page"
+          disabled
+        >
+          &#10095;
+        </button>
+
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="loading-spinner"></div>
+          <p id="loadingText">Preparing your magazine...</p>
         </div>
 
-        <button id="nextPage" class="nav-button" disabled aria-label="Next page">
-          →
-        </button>
       </div>
 
-      <p class="reader-hint">
-        Turn the pages using the page corners, swipe, or the navigation buttons.
-      </p>
+      <div class="reader-footer">
+        <span id="pageCounter">No magazine loaded</span>
+
+        <span class="reading-tip">
+          Use your mouse, touch, or arrow buttons to turn pages.
+        </span>
+      </div>
+
+      <div class="error-message" id="errorMessage" role="alert"></div>
+
     </section>
 
-    <section class="instructions">
-      <p class="eyebrow">A NOTE</p>
-      <p>
-        For the best reading experience, use fullscreen mode. You can also
-        download the current cover or spread as a JPG image.
-      </p>
-    </section>
+    <footer class="site-footer">
+      <p>INHALE © 2026</p>
+      <p>HALF-BLOOD ZOOLOGISTS SOCIETY</p>
+    </footer>
+
   </main>
 
-  <footer>
-    <span>INHALE</span>
-    <span>HALF-BLOOD ZOOLOGISTS SOCIETY</span>
-    <span>2026</span>
-  </footer>
-
-  <div id="errorPanel" class="error-panel" hidden>
-    <strong>Something went wrong.</strong>
-    <p id="errorMessage"></p>
-  </div>
 </body>
 </html>
