@@ -1,0 +1,76 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#111111">
+  <title>Inhale | Digital Magazine</title>
+
+  <link rel="stylesheet" href="style.css">
+
+  <!-- PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- StPageFlip -->
+  <script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.min.js"></script>
+</head>
+
+<body>
+
+  <header class="topbar">
+    <div class="brand">INHALE<span>.</span></div>
+    <div class="subtitle">THE DIGITAL EDITION</div>
+  </header>
+
+  <main>
+
+    <section class="intro">
+      <p class="eyebrow">READ. EXPLORE. EXPERIENCE.</p>
+      <h1>A magazine worth<br>turning pages for.</h1>
+      <p class="description">
+        Experience our digital publication in an interactive format.
+      </p>
+    </section>
+
+    <section class="upload-section">
+      <label for="pdfUpload" class="upload-button">
+        ↑ Upload your PDF
+      </label>
+      <input type="file" id="pdfUpload" accept="application/pdf">
+
+      <p id="status">Select a PDF to start reading.</p>
+    </section>
+
+    <section class="reader">
+
+      <div class="book-container">
+        <div id="book"></div>
+      </div>
+
+      <div class="controls">
+        <button id="prevBtn" disabled>← Previous</button>
+
+        <span id="pageNumber">Page 0 / 0</span>
+
+        <button id="nextBtn" disabled>Next →</button>
+      </div>
+
+      <div class="extra-controls">
+        <button id="fullscreenBtn">⛶ Fullscreen</button>
+        <button id="downloadBtn" disabled>↓ Download PDF</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <footer>
+    <p>INHALE DIGITAL PUBLICATION</p>
+    <p>© 2026 Half-Blood Zoologists Society</p>
+  </footer>
+
+  <script src="script.js"></script>
+
+</body>
+</html>
