@@ -1,858 +1,701 @@
-
 "use strict";
 
-/* =========================================================
-   INHALE DIGITAL MAGAZINE
-   Cover PDF page:
-   - Right half = front cover
-   - Left half  = back cover
+/*
+  INHALE DIGITAL MAGAZINE
+  PDF.js + StPageFlip
 
-   Interior PDF pages:
-   - Each page remains a full portrait page
-   ========================================================= */
+  PDF layout:
+  PDF page 1 = landscape cover spread
+    - left half  = back cover
+    - right half = front cover
 
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  PDF pages 2 onward = interior pages
+*/
+
+
+// --------------------------------------------------
+// CONFIGURATION
+// --------------------------------------------------
 
 const CONFIG = {
-  defaultPdf: "./magazine.pdf",
+  pageWidth: 550,
+  pageHeight: 780,
 
-  // Resolution used to prepare the pages for the flipbook.
-  renderScale: 2,
+  renderWidth: 1100,
+  renderHeight: 1560,
 
-  // JPG export resolution per page.
-  exportPageWidth: 1800,
+  imageQuality: 0.90,
 
-  // Background and physical-paper appearance in JPG export.
-  exportPadding: 150,
-  pageShadowBlur: 65
+  pdfWorker:
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+
+  flipSettings: {
+    width: 550,
+    height: 780,
+
+    size: "stretch",
+
+    minWidth: 280,
+    maxWidth: 550,
+
+    minHeight: 400,
+    maxHeight: 780,
+
+    drawShadow: true,
+    flippingTime: 900,
+
+    usePortrait: true,
+    showCover: true,
+
+    autoSize: false,
+    maxShadowOpacity: 0.55,
+
+    mobileScrollSupport: false,
+    swipeDistance: 30
+  }
 };
+
+
+// --------------------------------------------------
+// DOM ELEMENTS
+// --------------------------------------------------
 
 const elements = {
   upload: document.getElementById("pdfUpload"),
-  bookHost: document.getElementById("bookHost"),
-  reader: document.getElementById("reader"),
-  loading: document.getElementById("loadingMessage"),
-  status: document.getElementById("statusMessage"),
-  errorPanel: document.getElementById("errorPanel"),
-  errorMessage: document.getElementById("errorMessage"),
-  download: document.getElementById("downloadImage"),
+
+  book: document.getElementById("book"),
+  stage: document.getElementById("readerStage"),
+
+  previous: document.getElementById("previousButton"),
+  next: document.getElementById("nextButton"),
+
+  download: document.getElementById("downloadJpg"),
   fullscreen: document.getElementById("fullscreenButton"),
-  previous: document.getElementById("previousPage"),
-  next: document.getElementById("nextPage"),
-  pageNumber: document.getElementById("pageNumber"),
-  totalPages: document.getElementById("totalPages")
+
+  counter: document.getElementById("pageCounter"),
+
+  status: document.getElementById("statusText"),
+  indicator: document.getElementById("statusIndicator"),
+
+  loading: document.getElementById("loadingOverlay"),
+  loadingText: document.getElementById("loadingText"),
+
+  error: document.getElementById("errorMessage")
 };
 
+
+// --------------------------------------------------
+// APPLICATION STATE
+// --------------------------------------------------
+
 let pageFlip = null;
-let pdfDocument = null;
+
 let pageImages = [];
-let pageImageUrls = [];
-let currentPageIndex = 0;
-let isLoading = false;
-let loadSequence = 0;
+
+let magazineLoaded = false;
+
+let currentPdfName = "";
 
 
-/* =========================================================
-   INITIALIZATION
-   ========================================================= */
+// --------------------------------------------------
+// PDF.JS INITIALIZATION
+// --------------------------------------------------
 
-document.addEventListener("DOMContentLoaded", initialize);
-
-function initialize() {
-  if (typeof pdfjsLib === "undefined") {
-    showError(
-      "PDF.js could not be loaded. Check your internet connection and try again."
+function initializePdfJs() {
+  if (!window.pdfjsLib) {
+    throw new Error(
+      "PDF.js did not load. Check your internet connection and reload the website."
     );
-    setStatus("PDF reader library unavailable");
-    hideLoading();
-    return;
   }
 
-  if (typeof St === "undefined" || !St.PageFlip) {
-    showError(
-      "The page-turning library could not be loaded. Check your internet connection and refresh the page."
-    );
-    setStatus("Flipbook library unavailable");
-    hideLoading();
-    return;
-  }
-
-  elements.upload.addEventListener("change", handleUpload);
-  elements.previous.addEventListener("click", previousPage);
-  elements.next.addEventListener("click", nextPage);
-  elements.download.addEventListener("click", downloadCurrentJpg);
-  elements.fullscreen.addEventListener("click", toggleFullscreen);
-
-  // Also allow a PDF to be dropped onto the reader.
-  elements.reader.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    elements.reader.classList.add("dragging");
-  });
-
-  elements.reader.addEventListener("dragleave", () => {
-    elements.reader.classList.remove("dragging");
-  });
-
-  elements.reader.addEventListener("drop", (event) => {
-    event.preventDefault();
-    elements.reader.classList.remove("dragging");
-
-    const file = event.dataTransfer.files[0];
-
-    if (file && isPdfFile(file)) {
-      loadPdf(file);
-    } else {
-      showError("Please drop a valid PDF file.");
-    }
-  });
-
-  // Load the default PDF if it exists in the repository.
-  loadPdf(CONFIG.defaultPdf);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = CONFIG.pdfWorker;
 }
 
 
-/* =========================================================
-   USER UPLOAD
-   ========================================================= */
+// --------------------------------------------------
+// UI HELPERS
+// --------------------------------------------------
 
-function isPdfFile(file) {
-  return (
-    file.type === "application/pdf" ||
-    file.name.toLowerCase().endsWith(".pdf")
-  );
-}
+function setStatus(message, state = "normal") {
+  elements.status.textContent = message;
 
-function handleUpload(event) {
-  const file = event.target.files && event.target.files[0];
+  elements.indicator.className = "status-indicator";
 
-  // Reset the input so the same file can be selected again.
-  event.target.value = "";
-
-  if (!file) return;
-
-  if (!isPdfFile(file)) {
-    showError("That file does not appear to be a PDF. Please select a .pdf file.");
-    return;
+  if (state === "ready") {
+    elements.indicator.classList.add("ready");
   }
 
-  loadPdf(file);
-}
-
-
-/* =========================================================
-   MAIN PDF LOADER
-   ========================================================= */
-
-async function loadPdf(source) {
-  const thisLoad = ++loadSequence;
-
-  isLoading = true;
-  showLoading("Preparing your magazine…");
-  clearError();
-  setStatus("Loading PDF…");
-  setButtonsEnabled(false);
-
-  try {
-    destroyCurrentBook();
-
-    let loadingTask;
-
-    if (source instanceof File) {
-      setStatus("Reading uploaded PDF…");
-
-      const buffer = await source.arrayBuffer();
-
-      if (thisLoad !== loadSequence) return;
-
-      // PDF.js needs a Uint8Array for locally uploaded PDFs.
-      const data = new Uint8Array(buffer);
-
-      loadingTask = pdfjsLib.getDocument({
-        data,
-        useSystemFonts: true
-      });
-    } else {
-      loadingTask = pdfjsLib.getDocument({
-        url: source,
-        useSystemFonts: true
-      });
-    }
-
-    pdfDocument = await loadingTask.promise;
-
-    if (thisLoad !== loadSequence) return;
-
-    if (pdfDocument.numPages < 1) {
-      throw new Error("The PDF does not contain any pages.");
-    }
-
-    setStatus("Preparing cover and interior pages…");
-
-    const images = await createMagazinePages(pdfDocument, thisLoad);
-
-    if (thisLoad !== loadSequence) return;
-
-    if (images.length < 2) {
-      throw new Error("The PDF does not contain enough pages to create a flipbook.");
-    }
-
-    pageImages = images;
-    pageImageUrls = images.map((image) => image.url);
-
-    createFlipbook(pageImages);
-
-    isLoading = false;
-    hideLoading();
-    setStatus("Magazine ready");
-    setButtonsEnabled(true);
-    updateControls();
-
-  } catch (error) {
-    if (thisLoad !== loadSequence) return;
-
-    console.error("Magazine loading error:", error);
-
-    isLoading = false;
-    hideLoading();
-    setButtonsEnabled(false);
-
-    if (source === CONFIG.defaultPdf) {
-      setStatus("Upload your magazine PDF to begin");
-      showError(
-        "The default file magazine.pdf could not be loaded. Make sure it exists in your GitHub repository, or use Upload PDF to select your magazine."
-      );
-    } else {
-      setStatus("Unable to load PDF");
-      showError(
-        error && error.message
-          ? error.message
-          : "The uploaded PDF could not be processed. Try exporting it again as a standard PDF."
-      );
-    }
+  if (state === "loading") {
+    elements.indicator.classList.add("loading");
   }
 }
 
 
-/* =========================================================
-   CLEAN UP PREVIOUS BOOK
-   ========================================================= */
-
-function destroyCurrentBook() {
-  if (pageFlip) {
-    try {
-      pageFlip.destroy();
-    } catch (error) {
-      console.warn("Flipbook cleanup warning:", error);
-    }
-    pageFlip = null;
-  }
-
-  pageImageUrls.forEach((url) => {
-    try {
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      // Ignore already-revoked URLs.
-    }
-  });
-
-  pageImageUrls = [];
-  pageImages = [];
-  currentPageIndex = 0;
-
-  // PageFlip removes or replaces its original DOM element on destroy.
-  // Recreate it so the next PDF always has a fresh target.
-  elements.bookHost.innerHTML = `
-    <div id="book"></div>
-    <div id="loadingMessage" class="loading-message" hidden>
-      <div class="loader"></div>
-      <p>Preparing your magazine…</p>
-    </div>
-  `;
-
-  elements.loading = document.getElementById("loadingMessage");
+function showLoading(message) {
+  elements.loadingText.textContent = message;
+  elements.loading.classList.add("visible");
 }
 
 
-/* =========================================================
-   PDF PAGE RENDERING
-   ========================================================= */
+function hideLoading() {
+  elements.loading.classList.remove("visible");
+}
 
-async function renderPdfPage(pdf, pageNumber, scale = CONFIG.renderScale) {
-  const page = await pdf.getPage(pageNumber);
-  const viewport = page.getViewport({ scale });
 
+function showError(message) {
+  elements.error.textContent = message;
+  elements.error.classList.add("visible");
+}
+
+
+function clearError() {
+  elements.error.textContent = "";
+  elements.error.classList.remove("visible");
+}
+
+
+function setControlsEnabled(enabled) {
+  elements.previous.disabled = !enabled;
+  elements.next.disabled = !enabled;
+  elements.download.disabled = !enabled;
+  elements.fullscreen.disabled = !enabled;
+}
+
+
+// --------------------------------------------------
+// CANVAS HELPERS
+// --------------------------------------------------
+
+function createPageCanvas() {
   const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d", { alpha: false });
 
-  canvas.width = Math.ceil(viewport.width);
-  canvas.height = Math.ceil(viewport.height);
-
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  await page.render({
-    canvasContext: context,
-    viewport,
-    background: "#ffffff"
-  }).promise;
-
-  page.cleanup();
+  canvas.width = CONFIG.renderWidth;
+  canvas.height = CONFIG.renderHeight;
 
   return canvas;
 }
 
 
-/* =========================================================
-   COVER SPLITTING
-   ========================================================= */
+function canvasToJpeg(canvas) {
+  return canvas.toDataURL(
+    "image/jpeg",
+    CONFIG.imageQuality
+  );
+}
 
-function cropCoverHalf(sourceCanvas, side) {
-  const halfWidth = Math.floor(sourceCanvas.width / 2);
 
-  const output = document.createElement("canvas");
-  output.width = halfWidth;
-  output.height = sourceCanvas.height;
+/*
+  Draw a source canvas into a portrait page.
 
-  const context = output.getContext("2d", { alpha: false });
+  crop:
+    "left"  = use left half
+    "right" = use right half
+    null    = use the entire source page
 
-  context.fillStyle = "#ffffff";
+  This keeps the page aspect ratio consistent.
+*/
+
+function drawIntoPortraitPage(sourceCanvas, crop = null) {
+  const output = createPageCanvas();
+
+  const context = output.getContext("2d");
+
+  context.fillStyle = "#f5f2ec";
   context.fillRect(0, 0, output.width, output.height);
 
-  let sourceX = 0;
+  let sx = 0;
+  let sy = 0;
+  let sw = sourceCanvas.width;
+  let sh = sourceCanvas.height;
 
-  if (side === "right") {
-    sourceX = sourceCanvas.width - halfWidth;
+  if (crop === "left") {
+    sw = sourceCanvas.width / 2;
   }
+
+  if (crop === "right") {
+    sw = sourceCanvas.width / 2;
+    sx = sourceCanvas.width / 2;
+  }
+
+  const ratio = Math.min(
+    output.width / sw,
+    output.height / sh
+  );
+
+  const drawWidth = sw * ratio;
+  const drawHeight = sh * ratio;
+
+  const dx = (output.width - drawWidth) / 2;
+  const dy = (output.height - drawHeight) / 2;
 
   context.drawImage(
     sourceCanvas,
-    sourceX,
-    0,
-    halfWidth,
-    sourceCanvas.height,
-    0,
-    0,
-    halfWidth,
-    sourceCanvas.height
+    sx,
+    sy,
+    sw,
+    sh,
+    dx,
+    dy,
+    drawWidth,
+    drawHeight
   );
 
   return output;
 }
 
 
-/* =========================================================
-   CANVAS TO IMAGE URL
-   ========================================================= */
+// --------------------------------------------------
+// PDF PAGE RENDERING
+// --------------------------------------------------
 
-function canvasToImageUrl(canvas) {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          reject(new Error("Could not prepare a page image."));
-          return;
-        }
-
-        resolve(URL.createObjectURL(blob));
-      },
-      "image/jpeg",
-      0.94
-    );
-  });
-}
-
-async function canvasToPage(canvas, type, pdfPageNumber = null) {
-  const url = await canvasToImageUrl(canvas);
-
-  return {
-    url,
-    type,
-    pdfPageNumber,
-    width: canvas.width,
-    height: canvas.height,
-    aspectRatio: canvas.width / canvas.height
-  };
-}
-
-
-/* =========================================================
-   CREATE THE ACTUAL MAGAZINE PAGE SEQUENCE
-   ========================================================= */
-
-async function createMagazinePages(pdf, thisLoad) {
-  const pages = [];
+async function renderPdfPage(pdf, pageNumber) {
+  const pdfPage = await pdf.getPage(pageNumber);
 
   /*
-    PDF PAGE 1 IS A LANDSCAPE COVER SPREAD.
-
-    The conventional cover layout is:
-    LEFT  = back cover
-    RIGHT = front cover
-
-    We create the front cover first, then the interior pages,
-    and finally the back cover.
+    Render the PDF page at a high resolution.
+    The scale is based on the desired output width.
   */
 
-  setStatus("Splitting front and back covers…");
+  const initialViewport = pdfPage.getViewport({
+    scale: 1
+  });
 
-  const coverCanvas = await renderPdfPage(pdf, 1);
+  const scale = CONFIG.renderWidth / initialViewport.width;
 
-  if (thisLoad !== loadSequence) return [];
+  const viewport = pdfPage.getViewport({
+    scale
+  });
 
-  const frontCoverCanvas = cropCoverHalf(coverCanvas, "right");
-  const backCoverCanvas = cropCoverHalf(coverCanvas, "left");
+  const canvas = document.createElement("canvas");
 
-  const frontCover = await canvasToPage(
-    frontCoverCanvas,
-    "front-cover",
-    1
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+
+  const context = canvas.getContext("2d", {
+    alpha: false
+  });
+
+  context.fillStyle = "#ffffff";
+
+  context.fillRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height
   );
 
-  pages.push(frontCover);
+  await pdfPage.render({
+    canvasContext: context,
+    viewport,
+    background: "#ffffff"
+  }).promise;
 
-  coverCanvas.width = 1;
-  coverCanvas.height = 1;
+  return canvas;
+}
 
-  frontCoverCanvas.width = 1;
-  frontCoverCanvas.height = 1;
+
+// --------------------------------------------------
+// BUILD MAGAZINE PAGE IMAGES
+// --------------------------------------------------
+
+async function createMagazinePages(pdf) {
+  const images = [];
+
+  const totalPdfPages = pdf.numPages;
+
+  if (totalPdfPages < 1) {
+    throw new Error("The selected PDF does not contain any pages.");
+  }
+
+  // ----------------------------------------------
+  // FIRST PDF PAGE: COVER SPREAD
+  // ----------------------------------------------
+
+  showLoading("Rendering the front and back covers...");
+
+  const coverSource = await renderPdfPage(pdf, 1);
 
   /*
-    PDF PAGES 2 THROUGH THE LAST PAGE ARE INTERIOR PAGES.
+    IMPORTANT:
+    The original PDF's first page is a landscape spread.
 
-    They remain full pages. We do not split them.
+    Right side = front cover.
+    Left side  = back cover.
+
+    We store the front cover first because it is the
+    first page the reader should see.
   */
 
-  for (let pageNumber = 2; pageNumber <= pdf.numPages; pageNumber++) {
-    if (thisLoad !== loadSequence) return [];
+  const frontCover = drawIntoPortraitPage(
+    coverSource,
+    "right"
+  );
 
-    setStatus(
-      `Preparing interior pages ${pageNumber - 1} of ${pdf.numPages - 1}…`
+  const backCover = drawIntoPortraitPage(
+    coverSource,
+    "left"
+  );
+
+  const frontCoverImage = canvasToJpeg(frontCover);
+  const backCoverImage = canvasToJpeg(backCover);
+
+  images.push(frontCoverImage);
+
+
+  // ----------------------------------------------
+  // INTERIOR PDF PAGES
+  // ----------------------------------------------
+
+  for (let pageNumber = 2; pageNumber <= totalPdfPages; pageNumber++) {
+    showLoading(
+      `Rendering interior page ${pageNumber - 1} of ${totalPdfPages - 1}...`
     );
 
-    const canvas = await renderPdfPage(pdf, pageNumber);
-
-    if (thisLoad !== loadSequence) return [];
-
-    const pageImage = await canvasToPage(
-      canvas,
-      "interior",
+    const sourceCanvas = await renderPdfPage(
+      pdf,
       pageNumber
     );
 
-    pages.push(pageImage);
-
-    canvas.width = 1;
-    canvas.height = 1;
-  }
-
-  /*
-    A cover-mode book works best when the number of pages is even:
-    front cover + paired interior pages + back cover.
-
-    If the interior page count is odd, insert a blank page before
-    the back cover. This keeps the back cover by itself.
-  */
-
-  const interiorCount = pages.length - 1;
-
-  if (interiorCount % 2 !== 0) {
-    const blankCanvas = document.createElement("canvas");
-
-    // Match the portrait dimensions of the other pages.
-    const reference = pages[1] || pages[0];
-    blankCanvas.width = reference.width;
-    blankCanvas.height = reference.height;
-
-    const blankContext = blankCanvas.getContext("2d");
-    blankContext.fillStyle = "#ffffff";
-    blankContext.fillRect(0, 0, blankCanvas.width, blankCanvas.height);
-
-    pages.push(
-      await canvasToPage(blankCanvas, "blank", null)
+    const portraitPage = drawIntoPortraitPage(
+      sourceCanvas
     );
 
-    blankCanvas.width = 1;
-    blankCanvas.height = 1;
+    images.push(
+      canvasToJpeg(portraitPage)
+    );
+
+    // Give the browser a moment to update the interface.
+    await new Promise(resolve => setTimeout(resolve, 0));
   }
 
-  const backCover = await canvasToPage(
-    backCoverCanvas,
-    "back-cover",
-    1
-  );
 
-  pages.push(backCover);
+  // ----------------------------------------------
+  // MAKE INTERIOR PAGE COUNT EVEN
+  // ----------------------------------------------
 
-  backCoverCanvas.width = 1;
-  backCoverCanvas.height = 1;
+  /*
+    The page sequence needs:
 
-  return pages;
+      0 = Front cover
+      1 = Interior left
+      2 = Interior right
+      3 = Interior left
+      4 = Interior right
+      ...
+      Last = Back cover
+
+    We insert a blank interior page if needed so
+    the back cover remains a standalone final page.
+  */
+
+  const interiorCount = images.length - 1;
+
+  if (interiorCount % 2 !== 0) {
+    const blankCanvas = createPageCanvas();
+
+    const blankContext = blankCanvas.getContext("2d");
+
+    blankContext.fillStyle = "#f5f2ec";
+
+    blankContext.fillRect(
+      0,
+      0,
+      blankCanvas.width,
+      blankCanvas.height
+    );
+
+    images.push(
+      canvasToJpeg(blankCanvas)
+    );
+  }
+
+
+  // ----------------------------------------------
+  // BACK COVER IS ALWAYS LAST
+  // ----------------------------------------------
+
+  images.push(backCoverImage);
+
+  return images;
 }
 
 
-/* =========================================================
-   BUILD FLIPBOOK
-   ========================================================= */
+// --------------------------------------------------
+// PAGE FLIP INITIALIZATION
+// --------------------------------------------------
 
-function createFlipbook(pages) {
-  const bookElement = document.getElementById("book");
+function destroyFlipbook() {
+  if (pageFlip) {
+    try {
+      pageFlip.destroy();
+    } catch (error) {
+      console.warn("Could not destroy previous flipbook:", error);
+    }
 
-  if (!bookElement) {
-    throw new Error("The flipbook container could not be found.");
+    pageFlip = null;
   }
 
-  const firstPage = pages[0];
-  const pageRatio = firstPage.height / firstPage.width;
+  elements.book.innerHTML = "";
+}
 
-  // Use the cover's portrait ratio as the page dimensions.
-  const pageWidth = 560;
-  const pageHeight = Math.round(pageWidth * pageRatio);
 
-  pageFlip = new St.PageFlip(bookElement, {
-    width: pageWidth,
-    height: pageHeight,
+function initializeFlipbook(images) {
+  if (!window.St || !window.St.PageFlip) {
+    throw new Error(
+      "StPageFlip did not load. Check your internet connection and reload the website."
+    );
+  }
 
-    size: "stretch",
-    minWidth: 280,
-    maxWidth: 1100,
-    minHeight: 360,
-    maxHeight: 1500,
+  destroyFlipbook();
 
-    /*
-      This is what makes the first and last pages standalone covers.
-    */
-    showCover: true,
+  pageImages = images;
 
-    /*
-      The interior should be displayed as a two-page landscape spread.
-    */
-    usePortrait: false,
+  pageFlip = new St.PageFlip(
+    elements.book,
+    CONFIG.flipSettings
+  );
 
-    startPage: 0,
-    drawShadow: true,
-    maxShadowOpacity: 0.32,
-    flippingTime: 900,
-    showPageCorners: true,
-    mobileScrollSupport: true,
-    swipeDistance: 30,
-    clickEventForward: true,
-    useMouseEvents: true,
-    autoSize: true
+  /*
+    loadFromImages uses the rendered JPEG images.
+    PDF.js is no longer needed after this point.
+  */
+
+  pageFlip.loadFromImages(pageImages);
+
+  pageFlip.on("flip", () => {
+    updateReaderControls();
   });
 
-  pageFlip.on("flip", (event) => {
-    currentPageIndex = event.data;
-    updateControls();
+  pageFlip.on("changeOrientation", () => {
+    updateReaderControls();
   });
 
   pageFlip.on("init", () => {
-    currentPageIndex = pageFlip.getCurrentPageIndex();
-    updateControls();
+    updateReaderControls();
   });
 
-  pageFlip.loadFromImages(pages.map((page) => page.url));
+  magazineLoaded = true;
 
-  currentPageIndex = 0;
-  updateControls();
+  setControlsEnabled(true);
+
+  updateReaderControls();
 }
 
 
-/* =========================================================
-   PAGE NAVIGATION
-   ========================================================= */
+// --------------------------------------------------
+// PAGE COUNTER AND NAVIGATION
+// --------------------------------------------------
 
-function previousPage() {
-  if (!pageFlip || isLoading) return;
-
-  pageFlip.flipPrev();
-}
-
-function nextPage() {
-  if (!pageFlip || isLoading) return;
-
-  pageFlip.flipNext();
-}
-
-function updateControls() {
-  if (!pageFlip || pageImages.length === 0) {
-    elements.pageNumber.textContent = "—";
-    elements.totalPages.textContent = "—";
-    elements.previous.disabled = true;
-    elements.next.disabled = true;
+function updateReaderControls() {
+  if (!pageFlip || !magazineLoaded) {
     return;
   }
 
-  currentPageIndex = pageFlip.getCurrentPageIndex();
+  const currentIndex = pageFlip.getCurrentPageIndex();
 
-  elements.pageNumber.textContent = String(currentPageIndex + 1);
-  elements.totalPages.textContent = String(pageImages.length);
+  const totalPages = pageFlip.getPageCount();
 
-  elements.previous.disabled = currentPageIndex <= 0;
-  elements.next.disabled = currentPageIndex >= pageImages.length - 1;
+  const lastIndex = totalPages - 1;
+
+  elements.previous.disabled = currentIndex <= 0;
+
+  elements.next.disabled = currentIndex >= lastIndex;
+
+  /*
+    This counter reports the current PDF-derived
+    page index, not the number of visible sheets.
+  */
+
+  elements.counter.textContent =
+    `Page ${currentIndex + 1} of ${totalPages}`;
 }
 
 
-/* =========================================================
-   CURRENT VISIBLE PAGE(S)
-   ========================================================= */
+function goToPreviousPage() {
+  if (!pageFlip) return;
 
-function getVisiblePageIndexes() {
-  if (!pageFlip || pageImages.length === 0) {
-    return [];
-  }
+  pageFlip.flipPrev();
 
-  const index = pageFlip.getCurrentPageIndex();
-  const lastIndex = pageImages.length - 1;
-
-  // Front cover: standalone.
-  if (index === 0) {
-    return [0];
-  }
-
-  // Back cover: standalone.
-  if (index >= lastIndex) {
-    return [lastIndex];
-  }
-
-  // Interior spread: current page and the next page.
-  return [index, Math.min(index + 1, lastIndex)];
+  setTimeout(updateReaderControls, 950);
 }
 
 
-/* =========================================================
-   JPG EXPORT — MAGAZINE MOCKUP
-   ========================================================= */
+function goToNextPage() {
+  if (!pageFlip) return;
 
-async function downloadCurrentJpg() {
-  if (!pageFlip || isLoading) return;
+  pageFlip.flipNext();
 
-  const visibleIndexes = getVisiblePageIndexes();
+  setTimeout(updateReaderControls, 950);
+}
 
-  if (visibleIndexes.length === 0) return;
 
-  elements.download.disabled = true;
-  elements.download.textContent = "Preparing JPG…";
+// --------------------------------------------------
+// LOAD PDF
+// --------------------------------------------------
+
+async function loadMagazine(file) {
+  clearError();
+
+  if (!file) return;
+
+  if (file.type !== "application/pdf" &&
+      !file.name.toLowerCase().endsWith(".pdf")) {
+    showError("Please select a valid PDF file.");
+    return;
+  }
+
+  if (file.size === 0) {
+    showError("The selected PDF file is empty.");
+    return;
+  }
+
+  if (!window.pdfjsLib) {
+    showError(
+      "PDF.js is unavailable. Check your internet connection and reload the page."
+    );
+    return;
+  }
 
   try {
-    const selectedPages = visibleIndexes.map(
-      (index) => pageImages[index]
-    );
+    magazineLoaded = false;
 
-    const pageBitmaps = await Promise.all(
-      selectedPages.map((page) => loadImage(page.url))
-    );
+    setControlsEnabled(false);
 
-    const isSinglePage = pageBitmaps.length === 1;
+    destroyFlipbook();
 
-    const targetPageWidth = CONFIG.exportPageWidth;
-    const firstImage = pageBitmaps[0];
+    pageImages = [];
 
-    const targetPageHeight = Math.round(
-      targetPageWidth * (firstImage.naturalHeight / firstImage.naturalWidth)
-    );
+    currentPdfName = file.name;
 
-    const padding = CONFIG.exportPadding;
-    const gutter = isSinglePage ? 0 : 0;
+    setStatus("Loading PDF...", "loading");
 
-    const pageAreaWidth = isSinglePage
-      ? targetPageWidth
-      : targetPageWidth * 2 + gutter;
+    showLoading("Opening your PDF...");
 
-    const canvas = document.createElement("canvas");
+    initializePdfJs();
 
-    canvas.width = pageAreaWidth + padding * 2;
-    canvas.height = targetPageHeight + padding * 2;
+    const fileBuffer = await file.arrayBuffer();
 
-    const context = canvas.getContext("2d", { alpha: false });
-
-    drawExportBackground(context, canvas.width, canvas.height);
-
-    const startX = padding;
-    const startY = padding;
-
-    /*
-      Draw the page shadows first, separately from the page artwork.
-    */
-
-    context.save();
-
-    context.shadowColor = "rgba(0, 0, 0, 0.72)";
-    context.shadowBlur = CONFIG.pageShadowBlur;
-    context.shadowOffsetX = 0;
-    context.shadowOffsetY = 25;
-
-    context.fillStyle = "#ffffff";
-
-    if (isSinglePage) {
-      context.fillRect(
-        startX,
-        startY,
-        targetPageWidth,
-        targetPageHeight
-      );
-    } else {
-      context.fillRect(
-        startX,
-        startY,
-        targetPageWidth * 2,
-        targetPageHeight
-      );
-    }
-
-    context.restore();
-
-    /*
-      Draw the actual PDF page images.
-      The cover remains a single portrait page.
-    */
-
-    if (isSinglePage) {
-      drawPaperPage(
-        context,
-        pageBitmaps[0],
-        startX,
-        startY,
-        targetPageWidth,
-        targetPageHeight
-      );
-    } else {
-      drawPaperPage(
-        context,
-        pageBitmaps[0],
-        startX,
-        startY,
-        targetPageWidth,
-        targetPageHeight
-      );
-
-      drawPaperPage(
-        context,
-        pageBitmaps[1],
-        startX + targetPageWidth,
-        startY,
-        targetPageWidth,
-        targetPageHeight
-      );
-
-      drawMagazineGutter(
-        context,
-        startX + targetPageWidth,
-        startY,
-        targetPageHeight
-      );
-
-      drawPageEdges(
-        context,
-        startX,
-        startY,
-        targetPageWidth,
-        targetPageHeight
-      );
-    }
-
-    /*
-      Export the complete composition, not the PDF itself.
-    */
-
-    const blob = await new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error("Could not create the JPG image."));
-        },
-        "image/jpeg",
-        0.96
-      );
+    const loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(fileBuffer)
     });
 
-    const downloadUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    const pdf = await loadingTask.promise;
 
-    const pageLabel = isSinglePage
-      ? (selectedPages[0].type === "front-cover" ? "front-cover" : "back-cover")
-      : `spread-${currentPageIndex + 1}`;
+    if (pdf.numPages < 1) {
+      throw new Error("This PDF contains no readable pages.");
+    }
 
-    link.href = downloadUrl;
-    link.download = `inhale-${pageLabel}.jpg`;
+    const images = await createMagazinePages(pdf);
 
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    showLoading("Preparing the page-turning experience...");
 
-    setTimeout(() => URL.revokeObjectURL(downloadUrl), 3000);
+    initializeFlipbook(images);
 
-    canvas.width = 1;
-    canvas.height = 1;
+    hideLoading();
+
+    setStatus(
+      `Loaded: ${currentPdfName}`,
+      "ready"
+    );
+
+    elements.counter.textContent =
+      `Page 1 of ${pageImages.length}`;
 
   } catch (error) {
-    console.error("JPG export error:", error);
+    console.error("Magazine loading error:", error);
+
+    destroyFlipbook();
+
+    magazineLoaded = false;
+
+    setControlsEnabled(false);
+
+    hideLoading();
+
+    setStatus("Unable to load magazine.");
+
     showError(
-      error.message || "The current page could not be exported as a JPG."
+      error && error.message
+        ? error.message
+        : "An unexpected error occurred while loading the PDF."
     );
-  } finally {
-    elements.download.disabled = false;
-    elements.download.textContent = "↓ Download JPG";
   }
 }
 
 
-/* =========================================================
-   EXPORT BACKGROUND
-   ========================================================= */
+// --------------------------------------------------
+// JPG EXPORT
+// --------------------------------------------------
 
-function drawExportBackground(context, width, height) {
+function loadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+
+    image.onload = () => resolve(image);
+
+    image.onerror = () => {
+      reject(new Error("Could not load a magazine page for export."));
+    };
+
+    image.src = dataUrl;
+  });
+}
+
+
+function drawPageShadow(context, x, y, width, height) {
+  context.save();
+
+  context.shadowColor = "rgba(0,0,0,0.55)";
+  context.shadowBlur = 35;
+  context.shadowOffsetX = 0;
+  context.shadowOffsetY = 16;
+
+  context.fillStyle = "#ffffff";
+
+  context.fillRect(
+    x,
+    y,
+    width,
+    height
+  );
+
+  context.restore();
+}
+
+
+function drawMockupBackground(context, width, height) {
   const background = context.createRadialGradient(
     width / 2,
     height / 2,
-    20,
+    50,
     width / 2,
     height / 2,
-    Math.max(width, height) * 0.72
+    width * 0.7
   );
 
-  background.addColorStop(0, "#34332f");
-  background.addColorStop(0.55, "#1e1e1c");
-  background.addColorStop(1, "#0b0b0a");
+  background.addColorStop(0, "#393633");
+  background.addColorStop(0.55, "#242220");
+  background.addColorStop(1, "#111111");
 
   context.fillStyle = background;
-  context.fillRect(0, 0, width, height);
 
-  // Very subtle background texture.
-  const vignette = context.createRadialGradient(
-    width / 2,
-    height / 2,
-    height * 0.2,
-    width / 2,
-    height / 2,
-    height * 0.95
+  context.fillRect(
+    0,
+    0,
+    width,
+    height
   );
-
-  vignette.addColorStop(0, "rgba(255,255,255,0.015)");
-  vignette.addColorStop(1, "rgba(0,0,0,0.28)");
-
-  context.fillStyle = vignette;
-  context.fillRect(0, 0, width, height);
 }
 
 
-/* =========================================================
-   DRAW PAPER PAGE
-   ========================================================= */
-
-function drawPaperPage(
-  context,
-  image,
-  x,
-  y,
-  width,
-  height
-) {
-  context.save();
-
-  // White paper base.
-  context.fillStyle = "#ffffff";
-  context.fillRect(x, y, width, height);
+function drawSinglePage(context, image, x, y, width, height) {
+  drawPageShadow(
+    context,
+    x,
+    y,
+    width,
+    height
+  );
 
   context.drawImage(
     image,
@@ -862,276 +705,420 @@ function drawPaperPage(
     height
   );
 
-  // Very fine paper edge.
-  context.strokeStyle = "rgba(0,0,0,0.13)";
-  context.lineWidth = 2;
-  context.strokeRect(
-    x + 1,
-    y + 1,
-    width - 2,
-    height - 2
-  );
-
-  context.restore();
-}
-
-
-/* =========================================================
-   REALISTIC MAGAZINE CENTER GUTTER
-   ========================================================= */
-
-function drawMagazineGutter(
-  context,
-  centerX,
-  topY,
-  pageHeight
-) {
+  // Subtle outer edge.
   context.save();
 
-  /*
-    No solid black divider.
+  context.strokeStyle = "rgba(0,0,0,0.22)";
+  context.lineWidth = 2;
 
-    The fold is made of several broad transparent gradients:
-    - inner page shadows
-    - a soft central crease
-    - a narrow reflected highlight
-  */
-
-  const shadowWidth = 150;
-
-  const leftFold = context.createLinearGradient(
-    centerX - shadowWidth,
-    0,
-    centerX + 8,
-    0
-  );
-
-  leftFold.addColorStop(0, "rgba(0,0,0,0)");
-  leftFold.addColorStop(0.48, "rgba(0,0,0,0.035)");
-  leftFold.addColorStop(0.78, "rgba(0,0,0,0.12)");
-  leftFold.addColorStop(1, "rgba(0,0,0,0.22)");
-
-  context.fillStyle = leftFold;
-  context.fillRect(
-    centerX - shadowWidth,
-    topY,
-    shadowWidth + 8,
-    pageHeight
-  );
-
-  const rightFold = context.createLinearGradient(
-    centerX - 8,
-    0,
-    centerX + shadowWidth,
-    0
-  );
-
-  rightFold.addColorStop(0, "rgba(0,0,0,0.20)");
-  rightFold.addColorStop(0.18, "rgba(0,0,0,0.10)");
-  rightFold.addColorStop(0.52, "rgba(0,0,0,0.025)");
-  rightFold.addColorStop(1, "rgba(0,0,0,0)");
-
-  context.fillStyle = rightFold;
-  context.fillRect(
-    centerX - 8,
-    topY,
-    shadowWidth + 8,
-    pageHeight
-  );
-
-  // Soft reflected light at the center of the fold.
-  const highlight = context.createLinearGradient(
-    centerX - 15,
-    0,
-    centerX + 15,
-    0
-  );
-
-  highlight.addColorStop(0, "rgba(255,255,255,0)");
-  highlight.addColorStop(0.42, "rgba(255,255,255,0.10)");
-  highlight.addColorStop(0.5, "rgba(255,255,255,0.16)");
-  highlight.addColorStop(0.58, "rgba(255,255,255,0.07)");
-  highlight.addColorStop(1, "rgba(255,255,255,0)");
-
-  context.fillStyle = highlight;
-  context.fillRect(
-    centerX - 15,
-    topY,
-    30,
-    pageHeight
-  );
-
-  // Slightly darken the upper and lower ends of the fold.
-  const topShade = context.createLinearGradient(
-    0,
-    topY,
-    0,
-    topY + 100
-  );
-
-  topShade.addColorStop(0, "rgba(0,0,0,0.08)");
-  topShade.addColorStop(1, "rgba(0,0,0,0)");
-
-  context.fillStyle = topShade;
-  context.fillRect(
-    centerX - 80,
-    topY,
-    160,
-    100
-  );
-
-  const bottomShade = context.createLinearGradient(
-    0,
-    topY + pageHeight - 100,
-    0,
-    topY + pageHeight
-  );
-
-  bottomShade.addColorStop(0, "rgba(0,0,0,0)");
-  bottomShade.addColorStop(1, "rgba(0,0,0,0.08)");
-
-  context.fillStyle = bottomShade;
-  context.fillRect(
-    centerX - 80,
-    topY + pageHeight - 100,
-    160,
-    100
+  context.strokeRect(
+    x,
+    y,
+    width,
+    height
   );
 
   context.restore();
 }
 
 
-/* =========================================================
-   SUBTLE PAGE EDGES
-   ========================================================= */
-
-function drawPageEdges(
+function drawTwoPageSpread(
   context,
+  leftImage,
+  rightImage,
   x,
   y,
   pageWidth,
   pageHeight
 ) {
+  const gutter = 34;
+
+  const leftX = x;
+  const rightX = x + pageWidth + gutter;
+
+  drawPageShadow(
+    context,
+    leftX,
+    y,
+    pageWidth,
+    pageHeight
+  );
+
+  drawPageShadow(
+    context,
+    rightX,
+    y,
+    pageWidth,
+    pageHeight
+  );
+
+  // Left page.
+  context.drawImage(
+    leftImage,
+    leftX,
+    y,
+    pageWidth,
+    pageHeight
+  );
+
+  // Right page.
+  context.drawImage(
+    rightImage,
+    rightX,
+    y,
+    pageWidth,
+    pageHeight
+  );
+
+
+  // ----------------------------------------------
+  // SOFT CENTER FOLD
+  // ----------------------------------------------
+
+  const foldX = x + pageWidth;
+
+  /*
+    The fold is made from several transparent
+    gradients. It should look like a natural
+    center gutter rather than a black stripe.
+  */
+
+  const leftFold = context.createLinearGradient(
+    foldX - 18,
+    0,
+    foldX + 3,
+    0
+  );
+
+  leftFold.addColorStop(0, "rgba(0,0,0,0)");
+  leftFold.addColorStop(0.65, "rgba(0,0,0,0.12)");
+  leftFold.addColorStop(1, "rgba(0,0,0,0.20)");
+
+  context.fillStyle = leftFold;
+
+  context.fillRect(
+    foldX - 18,
+    y,
+    21,
+    pageHeight
+  );
+
+
+  const rightFold = context.createLinearGradient(
+    foldX - 3,
+    0,
+    foldX + 18,
+    0
+  );
+
+  rightFold.addColorStop(0, "rgba(0,0,0,0.18)");
+  rightFold.addColorStop(0.45, "rgba(0,0,0,0.08)");
+  rightFold.addColorStop(1, "rgba(0,0,0,0)");
+
+  context.fillStyle = rightFold;
+
+  context.fillRect(
+    foldX - 3,
+    y,
+    21,
+    pageHeight
+  );
+
+
+  // Fine highlight at the center crease.
+  const highlight = context.createLinearGradient(
+    foldX - 2,
+    0,
+    foldX + 3,
+    0
+  );
+
+  highlight.addColorStop(0, "rgba(255,255,255,0)");
+  highlight.addColorStop(0.5, "rgba(255,255,255,0.22)");
+  highlight.addColorStop(1, "rgba(255,255,255,0)");
+
+  context.fillStyle = highlight;
+
+  context.fillRect(
+    foldX - 2,
+    y,
+    5,
+    pageHeight
+  );
+
+
+  // Small page-edge definition.
   context.save();
 
-  // Slight outer edge shading for the left page.
-  const leftEdge = context.createLinearGradient(
-    x,
-    0,
-    x + 35,
-    0
+  context.strokeStyle = "rgba(0,0,0,0.18)";
+  context.lineWidth = 2;
+
+  context.strokeRect(
+    leftX,
+    y,
+    pageWidth,
+    pageHeight
   );
 
-  leftEdge.addColorStop(0, "rgba(0,0,0,0.12)");
-  leftEdge.addColorStop(1, "rgba(0,0,0,0)");
-
-  context.fillStyle = leftEdge;
-  context.fillRect(x, y, 35, pageHeight);
-
-  // Slight outer edge shading for the right page.
-  const rightX = x + pageWidth * 2 - 35;
-
-  const rightEdge = context.createLinearGradient(
+  context.strokeRect(
     rightX,
-    0,
-    rightX + 35,
-    0
+    y,
+    pageWidth,
+    pageHeight
   );
-
-  rightEdge.addColorStop(0, "rgba(0,0,0,0)");
-  rightEdge.addColorStop(1, "rgba(0,0,0,0.12)");
-
-  context.fillStyle = rightEdge;
-  context.fillRect(rightX, y, 35, pageHeight);
 
   context.restore();
 }
 
 
-/* =========================================================
-   IMAGE LOADER
-   ========================================================= */
+async function exportCurrentView() {
+  if (!pageFlip || !pageImages.length) {
+    return;
+  }
 
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
+  try {
+    elements.download.disabled = true;
 
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(
-      new Error("A page image could not be loaded for export.")
+    const currentIndex = pageFlip.getCurrentPageIndex();
+
+    const lastIndex = pageImages.length - 1;
+
+    const orientation = pageFlip.getOrientation();
+
+    const pageWidth = 650;
+    const pageHeight = 920;
+
+    const gutter = 34;
+    const padding = 170;
+
+    const isFrontCover = currentIndex === 0;
+    const isBackCover = currentIndex === lastIndex;
+
+    let isSpread =
+      !isFrontCover &&
+      !isBackCover &&
+      orientation === "landscape";
+
+    let leftIndex = currentIndex;
+    let rightIndex = currentIndex + 1;
+
+    /*
+      With showCover enabled, interior spreads begin
+      at odd-numbered indexes: 1-2, 3-4, 5-6, etc.
+
+      This also protects the export if the reported
+      current index is an even interior index.
+    */
+
+    if (isSpread && leftIndex % 2 === 0) {
+      leftIndex -= 1;
+      rightIndex = leftIndex + 1;
+    }
+
+    leftIndex = Math.max(0, leftIndex);
+    rightIndex = Math.min(lastIndex, rightIndex);
+
+    const outputWidth = isSpread
+      ? padding * 2 + pageWidth * 2 + gutter
+      : padding * 2 + pageWidth;
+
+    const outputHeight = padding * 2 + pageHeight;
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = outputWidth;
+    canvas.height = outputHeight;
+
+    const context = canvas.getContext("2d");
+
+    drawMockupBackground(
+      context,
+      canvas.width,
+      canvas.height
     );
 
-    image.src = url;
-  });
+    const y = padding;
+
+    if (isSpread) {
+      const leftImage = await loadImageFromDataUrl(
+        pageImages[leftIndex]
+      );
+
+      const rightImage = await loadImageFromDataUrl(
+        pageImages[rightIndex]
+      );
+
+      const spreadWidth = pageWidth * 2 + gutter;
+
+      const x = (canvas.width - spreadWidth) / 2;
+
+      drawTwoPageSpread(
+        context,
+        leftImage,
+        rightImage,
+        x,
+        y,
+        pageWidth,
+        pageHeight
+      );
+
+    } else {
+      const image = await loadImageFromDataUrl(
+        pageImages[currentIndex]
+      );
+
+      const x = (canvas.width - pageWidth) / 2;
+
+      drawSinglePage(
+        context,
+        image,
+        x,
+        y,
+        pageWidth,
+        pageHeight
+      );
+    }
+
+
+    // --------------------------------------------
+    // DOWNLOAD
+    // --------------------------------------------
+
+    canvas.toBlob(blob => {
+      if (!blob) {
+        showError("The JPG export could not be created.");
+        elements.download.disabled = false;
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+
+      link.href = url;
+
+      link.download =
+        `INHALE-page-${currentIndex + 1}.jpg`;
+
+      document.body.appendChild(link);
+
+      link.click();
+
+      link.remove();
+
+      URL.revokeObjectURL(url);
+
+      elements.download.disabled = false;
+
+    }, "image/jpeg", 0.94);
+
+  } catch (error) {
+    console.error("JPG export error:", error);
+
+    showError(
+      error.message || "Unable to export the current view."
+    );
+
+    elements.download.disabled = false;
+  }
 }
 
 
-/* =========================================================
-   FULLSCREEN
-   ========================================================= */
+// --------------------------------------------------
+// FULLSCREEN
+// --------------------------------------------------
 
 async function toggleFullscreen() {
   try {
     if (!document.fullscreenElement) {
-      await elements.reader.requestFullscreen();
-      elements.fullscreen.textContent = "⛶ Exit Fullscreen";
+      await elements.stage.requestFullscreen();
+
+      elements.fullscreen.textContent = "Exit Fullscreen";
+
     } else {
       await document.exitFullscreen();
-      elements.fullscreen.textContent = "⛶ Fullscreen";
+
+      elements.fullscreen.textContent = "Fullscreen";
     }
+
   } catch (error) {
     console.error("Fullscreen error:", error);
+
     showError("Fullscreen mode is not available in this browser.");
   }
 }
 
+
 document.addEventListener("fullscreenchange", () => {
-  if (!document.fullscreenElement) {
-    elements.fullscreen.textContent = "⛶ Fullscreen";
+  elements.fullscreen.textContent =
+    document.fullscreenElement
+      ? "Exit Fullscreen"
+      : "Fullscreen";
+});
+
+
+// --------------------------------------------------
+// EVENT LISTENERS
+// --------------------------------------------------
+
+elements.upload.addEventListener("change", async event => {
+  const file = event.target.files?.[0];
+
+  if (file) {
+    await loadMagazine(file);
+  }
+
+  // Allow selecting the same PDF again.
+  event.target.value = "";
+});
+
+
+elements.previous.addEventListener(
+  "click",
+  goToPreviousPage
+);
+
+
+elements.next.addEventListener(
+  "click",
+  goToNextPage
+);
+
+
+elements.download.addEventListener(
+  "click",
+  exportCurrentView
+);
+
+
+elements.fullscreen.addEventListener(
+  "click",
+  toggleFullscreen
+);
+
+
+// Keyboard navigation.
+document.addEventListener("keydown", event => {
+  if (!pageFlip) return;
+
+  if (event.key === "ArrowLeft") {
+    goToPreviousPage();
+  }
+
+  if (event.key === "ArrowRight") {
+    goToNextPage();
   }
 });
 
 
-/* =========================================================
-   USER INTERFACE HELPERS
-   ========================================================= */
+// --------------------------------------------------
+// INITIAL STATE
+// --------------------------------------------------
 
-function showLoading(message) {
-  if (!elements.loading) return;
+setControlsEnabled(false);
 
-  elements.loading.hidden = false;
+setStatus("Choose a PDF to begin reading.");
 
-  const paragraph = elements.loading.querySelector("p");
-  if (paragraph) paragraph.textContent = message;
-}
+elements.counter.textContent = "No magazine loaded";
 
-function hideLoading() {
-  if (elements.loading) {
-    elements.loading.hidden = true;
-  }
-}
-
-function setStatus(message) {
-  elements.status.textContent = message;
-}
-
-function setButtonsEnabled(enabled) {
-  elements.download.disabled = !enabled;
-  elements.fullscreen.disabled = !enabled;
-
-  if (!enabled) {
-    elements.previous.disabled = true;
-    elements.next.disabled = true;
-  }
-}
-
-function showError(message) {
-  elements.errorMessage.textContent = message;
-  elements.errorPanel.hidden = false;
-}
-
-function clearError() {
-  elements.errorPanel.hidden = true;
-  elements.errorMessage.textContent = "";
-}
+console.log("INHALE Digital Magazine Reader initialized.");
